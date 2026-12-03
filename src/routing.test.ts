@@ -1,5 +1,6 @@
+import { deviceModulePath } from './catalog/module-links'
 import { describe, expect, it } from 'vitest'
-import { canonicalRouteUrl, moduleHref, profileHref, routeFromUrl, threadHref } from './routing'
+import { canonicalRouteUrl, isStabilityViewRoute, moduleHref, profileHref, routeFromUrl, stabilityViewHref, stabilityViewToken, threadHref } from './routing'
 import { deviceHref } from './devices/registry'
 import { DIGI_MODS } from './devices/digi-mods'
 
@@ -12,6 +13,15 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
     expect(routeFromUrl(new URL('module/analog-bassdrum/', appUrl), appUrl)).toBe('module/analog-bassdrum')
     expect(routeFromUrl(new URL('module/miniverb/index.html', appUrl), appUrl)).toBe('module/miniverb')
     expect(routeFromUrl(new URL('analog-rytm-mkii/module/filter-hz/', appUrl), appUrl)).toBe('analog-rytm-mkii/module/filter-hz')
+  })
+  it('canonicalizes the original Scale Loom link and resolves the new link to the same module ID', () => {
+    const legacy = 'analog-four-mkii/module/euclid-notes'
+    const canonical = 'analog-four-mkii/module/scale-loom/'
+    for (const path of [legacy + '/', legacy + '/index.html', '#' + legacy, canonical]) {
+      const url = new URL(path, appUrl)
+      expect(routeFromUrl(url, appUrl)).toBe(legacy)
+      expect(canonicalRouteUrl(url, appUrl, moduleIds).href).toBe(root + canonical)
+    }
   })
   it.each(['scenes', 'all/scenes', 'digitakt/scenes', 'analog-rytm-mkii/scenes'])('keeps old %s library links working', route => {
     const old = new URL('#' + route, appUrl)
@@ -33,13 +43,13 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
       const legacyReport = new URL(`#${path}?report=1`, appUrl)
       expect(canonicalRouteUrl(legacyReport, appUrl, moduleIds).href).toBe(legacyReport.href)
     }
-    expect(canonicalRouteUrl(new URL('#configuration', new URL('digitakt/module/digihealth/?report=1', appUrl)), appUrl, moduleIds).href).toBe(root + '?report=1#configuration')
+    expect(canonicalRouteUrl(new URL('#configuration', new URL('digitakt/module/digihealth/?report=1', appUrl)), appUrl, moduleIds).href).toBe(root + '?report=1#octatrack/set')
   })
   it('can open every standalone Elekloader module page that the build generates', () => {
     for (const { device, id } of DIGI_MODS) {
       const path = `${device}/module/${id}`
-      expect(routeFromUrl(new URL(path + '/', appUrl), appUrl)).toBe(path)
-      expect(deviceHref(device, 'module/' + id)).toMatch('/' + path + '/')
+      expect(routeFromUrl(new URL(deviceModulePath(device, id), appUrl), appUrl)).toBe(path)
+      expect(deviceHref(device, 'module/' + id)).toMatch('/' + deviceModulePath(device, id))
     }
     const zoom = 'zoom-ms-70cdr/module/loop'
     expect(canonicalRouteUrl(new URL('#' + zoom, appUrl), appUrl, moduleIds).href).toBe(root + '#' + zoom)
@@ -68,7 +78,7 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
   it('supports switching modules and leaving a module via the existing hash routes', () => {
     const current = new URL('module/analog-bassdrum/', appUrl)
     expect(canonicalRouteUrl(new URL('#module/tapeecho', current), appUrl, moduleIds).href).toBe(root + 'module/tapeecho/')
-    expect(canonicalRouteUrl(new URL('#configuration', current), appUrl, moduleIds).href).toBe(root + '#configuration')
+    expect(canonicalRouteUrl(new URL('#configuration', current), appUrl, moduleIds).href).toBe(root + '#octatrack/set')
   })
   it('opens the remembered machine when the URL names no route', () => {
     expect(routeFromUrl(new URL('', appUrl), appUrl, 'digitakt')).toBe('digitakt')
@@ -79,6 +89,8 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
     expect(routeFromUrl(new URL('#account', appUrl), appUrl)).toBe('account')
     expect(routeFromUrl(new URL('#activity', appUrl), appUrl)).toBe('account')
     expect(routeFromUrl(new URL('#remixes', appUrl), appUrl)).toBe('module-sets')
+    expect(routeFromUrl(new URL('#configuration', appUrl), appUrl)).toBe('octatrack/set')
+    expect(routeFromUrl(new URL('#your-octatrack', appUrl), appUrl)).toBe('octatrack')
     expect(routeFromUrl(new URL('#remix/miniverb-solo', appUrl), appUrl)).toBe('module-set/miniverb-solo')
   })
   it('links to one FAQ answer on a hash, while the old audio preview answer still redirects', () => {
@@ -130,6 +142,9 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
     expect(canonicalRouteUrl(new URL('#submit', appUrl), appUrl, moduleIds).href).toBe(root + 'submit/')
     expect(canonicalRouteUrl(new URL('submit/', appUrl), appUrl, moduleIds).href).toBe(root + 'submit/')
     expect(canonicalRouteUrl(new URL('#submit/miniverb', appUrl), appUrl, moduleIds).href).toBe(root + '#submit/miniverb')
+    expect(routeFromUrl(new URL('support/', appUrl), appUrl)).toBe('support')
+    expect(canonicalRouteUrl(new URL('#support', appUrl), appUrl, moduleIds).href).toBe(root + 'support/')
+    expect(canonicalRouteUrl(new URL('support/', appUrl), appUrl, moduleIds).href).toBe(root + 'support/')
   })
   it('opens and shares the external directory, and leaves its filters behind on navigation', () => {
     for (const suffix of ['', 'index.html']) {
@@ -147,5 +162,26 @@ describe.each(['https://modwerk.app/', 'https://example.github.io/octamod/'])('m
     expect(threadHref(threadId, null, '?page=1')).toMatch(/forum\/thread\/0f3a1b2c-4d5e-4f60-8a9b-0c1d2e3f4a5b\/\?page=1$/)
     expect(threadHref('module-miniverb', 'Miniverb discussion')).toMatch(/forum\/thread\/module-miniverb\/$/)
     expect(profileHref('synth_fan')).toMatch(/forum\/profile\/synth_fan\/$/)
+  })
+})
+
+describe('private Stability links', () => {
+  const token = 'Ab9_-'.repeat(8) + 'xyz', appUrl = new URL('https://modwerk.app/')
+  it('keeps the link in the hash fragment, where the secret never reaches a server, and leaves it as it is', () => {
+    const href = stabilityViewHref(token, { origin: 'https://modwerk.app', pathname: '/' })
+    expect(href).toBe('https://modwerk.app/#stability-view/' + token)
+    const url = new URL(href)
+    expect(url.pathname + url.search).toBe('/')
+    expect(routeFromUrl(url, appUrl)).toBe('stability-view/' + token)
+    expect(canonicalRouteUrl(url, appUrl, moduleIds).href).toBe(href)
+    expect(isStabilityViewRoute('stability-view/' + token)).toBe(true)
+    expect(isStabilityViewRoute('stability-view')).toBe(true)
+    expect(isStabilityViewRoute('stability')).toBe(false)
+    expect(isStabilityViewRoute('admin/stability')).toBe(false)
+  })
+  it('reads only a well-formed secret from the route', () => {
+    expect(stabilityViewToken('stability-view/' + token)).toBe(token)
+    for (const route of ['stability-view', 'stability-view/', 'stability-view/short', 'stability-view/' + token + 'x', 'stability-view/' + token + '?a=1', 'stability-view/' + token.slice(0, 42) + '=', 'admin/stability-view/' + token])
+      expect(stabilityViewToken(route), route).toBeNull()
   })
 })
